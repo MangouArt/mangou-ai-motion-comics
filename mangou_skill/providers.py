@@ -520,7 +520,127 @@ class EvolinkProvider:
         return outputs
 
 
+@dataclass(frozen=True)
+class NewAPIProvider:
+    """Mangou hosted NewAPI Agent Gateway wrapper."""
+
+    id: str = "newapi"
+    env: dict[str, str] = None  # type: ignore[assignment]
+    scopes: dict[str, str] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "env", {
+            "apiKey": "BILLING_TOKEN",
+            "baseUrl": "MANGOU_NEWAPI_BASE",
+            "defaultBaseUrl": "https://mangou-newapi.zeabur.app",
+        })
+        object.__setattr__(self, "scopes", {"image": "image", "video": "video"})
+
+    def build_payload(self, scope: str, params: dict[str, Any]) -> dict[str, Any]:
+        if scope not in {"image", "video"}:
+            raise RuntimeError(f"[newapi] Unsupported scope: {scope}")
+        prompt = str(params.get("prompt", "")).strip()
+        if not prompt:
+            raise RuntimeError("[newapi] Missing required parameter: 'prompt'")
+        upstream_provider = str(params.get("provider") or ("bltai" if scope == "image" else "kie")).strip()
+        model = str(params.get("model") or ("gpt-image-2" if scope == "image" else "doubao-seedance-2-0-fast-260128")).strip()
+        if not upstream_provider:
+            raise RuntimeError("[newapi] Missing upstream provider")
+        if not model:
+            raise RuntimeError("[newapi] Missing model")
+        nested_params = {key: value for key, value in params.items() if key not in {"provider", "model", "prompt"}}
+        if scope == "image":
+            nested_params.setdefault("response_format", "url")
+            nested_params.setdefault("image_size", "1024x1024")
+        else:
+            nested_params.setdefault("duration", "5")
+            nested_params.setdefault("resolution", "720p")
+            nested_params.setdefault("quality", "720p")
+        return {
+            "type": scope,
+            "provider": upstream_provider,
+            "model": model,
+            "prompt": prompt,
+            "params": nested_params,
+        }
+
+    def submit(self, *, base_url: str, api_key: str, scope: str, payload: dict[str, Any]) -> Any:
+        response = fetch_with_retry(
+            join_url(base_url, "v1", "agent", "tasks"),
+            method="POST",
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+            data=build_json_body(payload),
+            log_prefix="[newapi]",
+        )
+        data = parse_json_response(response, f"{scope} submit", "[newapi]")
+        if not 200 <= response.status < 300:
+            raise RuntimeError(f"[newapi] Submit failed: {response.status} {data}")
+        if data.get("success") is False:
+            raise RuntimeError(f"[newapi] Submit failed: {data}")
+        body = data.get("data") if isinstance(data.get("data"), dict) else data
+        task_id = (
+            body.get("task_id")
+            or body.get("taskId")
+            or body.get("id")
+            or data.get("task_id")
+            or data.get("taskId")
+            or data.get("id")
+        )
+        if not task_id:
+            raise RuntimeError(f"[newapi] Missing task id: {data}")
+        return str(task_id)
+
+    def poll(self, *, base_url: str, api_key: str, scope: str, task_id: Any, timeout_ms: int = 30 * 60 * 1000) -> Any:
+        started = time_ms()
+        delay_ms = 3000
+        endpoint = join_url(base_url, "v1", "agent", "tasks", str(task_id))
+        while True:
+            response = fetch_with_retry(endpoint, headers={"Authorization": f"Bearer {api_key}"}, log_prefix="[newapi]")
+            data = parse_json_response(response, f"{scope} poll {task_id}", "[newapi]")
+            if not 200 <= response.status < 300:
+                raise RuntimeError(f"[newapi] Poll failed: {response.status} {data}")
+            body = data.get("data") if isinstance(data.get("data"), dict) else data
+            status = str(body.get("status") or body.get("state") or body.get("task_status") or "").lower()
+            if status in {"completed", "complete", "success", "succeeded", "done", "finished"}:
+                return data
+            if status in {"failed", "failure", "error", "cancelled", "canceled", "timeout", "expired"}:
+                raise RuntimeError(f"[newapi] Provider task failed: {data}")
+            if time_ms() - started > timeout_ms:
+                raise RuntimeError("[newapi] Provider polling timeout")
+            sleep(delay_ms / 1000)
+            delay_ms = min(delay_ms + 2000, 15000)
+
+    def extract_outputs(self, scope: str, result: Any) -> list[str]:
+        outputs: list[str] = []
+
+        def visit(value: Any) -> None:
+            if isinstance(value, str):
+                if value.startswith(("http://", "https://")):
+                    outputs.append(value)
+                return
+            if isinstance(value, list):
+                for item in value:
+                    visit(item)
+                return
+            if isinstance(value, dict):
+                for key in ("result_url", "url", "image_url", "video_url", "download_url", "output_url"):
+                    item = value.get(key)
+                    if isinstance(item, str) and item.startswith(("http://", "https://")):
+                        outputs.append(item)
+                for key in ("result_urls", "urls", "images", "videos", "outputs", "output", "result", "data"):
+                    if key in value:
+                        visit(value[key])
+
+        visit(result)
+        deduped: list[str] = []
+        for item in outputs:
+            if item not in deduped:
+                deduped.append(item)
+        return deduped
+
+
 PROVIDERS: dict[str, Provider] = {
+    "newapi": NewAPIProvider(),
     "bltai": BLTAIProvider(),
     "anyint": AnyIntProvider(),
     "evolink": EvolinkProvider(),

@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from mangou_skill.http_utils import HttpResponse
-from mangou_skill.providers import AnyIntProvider, BLTAIProvider, EvolinkProvider, get_provider, resolve_provider_env
+from mangou_skill.providers import AnyIntProvider, BLTAIProvider, EvolinkProvider, NewAPIProvider, get_provider, resolve_provider_env
 
 
 class ProviderTests(unittest.TestCase):
@@ -42,6 +42,49 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(payload["response_format"], "url")
         self.assertEqual(payload["aspect_ratio"], "16:9")
         self.assertEqual(payload["image_size"], "1K")
+
+    def test_newapi_builds_default_image_payload(self) -> None:
+        provider = NewAPIProvider()
+        payload = provider.build_payload(
+            "image",
+            {
+                "prompt": "A cinematic robot storyboard frame, no text.",
+                "aspect_ratio": "16:9",
+            },
+        )
+        self.assertEqual(payload["type"], "image")
+        self.assertEqual(payload["provider"], "bltai")
+        self.assertEqual(payload["model"], "gpt-image-2")
+        self.assertEqual(payload["params"]["response_format"], "url")
+        self.assertEqual(payload["params"]["image_size"], "1024x1024")
+        self.assertEqual(payload["params"]["aspect_ratio"], "16:9")
+
+    def test_newapi_builds_default_video_payload_with_seedance_quality(self) -> None:
+        provider = NewAPIProvider()
+        payload = provider.build_payload("video", {"prompt": "A cinematic camera move."})
+        self.assertEqual(payload["type"], "video")
+        self.assertEqual(payload["provider"], "kie")
+        self.assertEqual(payload["model"], "doubao-seedance-2-0-fast-260128")
+        self.assertEqual(payload["params"]["resolution"], "720p")
+        self.assertEqual(payload["params"]["quality"], "720p")
+
+    def test_newapi_submit_poll_and_extract_outputs(self) -> None:
+        provider = NewAPIProvider()
+        submit_response = HttpResponse(status=200, headers={}, body=b'{"success":true,"data":{"task_id":"agent-task-1"}}')
+        poll_response = HttpResponse(status=200, headers={}, body=b'{"success":true,"data":{"status":"completed","result_url":"https://cdn.example.com/out.mp4"}}')
+        with patch("mangou_skill.providers.fetch_with_retry", side_effect=[submit_response, poll_response]) as mocked:
+            task_id = provider.submit(
+                base_url="https://mangou-newapi.zeabur.app",
+                api_key="billing-token",
+                scope="video",
+                payload={"type": "video", "provider": "kie", "model": "doubao-seedance-2-0-fast-260128", "prompt": "move", "params": {}},
+            )
+            result = provider.poll(base_url="https://mangou-newapi.zeabur.app", api_key="billing-token", scope="video", task_id=task_id)
+
+        self.assertEqual(task_id, "agent-task-1")
+        self.assertEqual(mocked.call_args_list[0].args[0], "https://mangou-newapi.zeabur.app/v1/agent/tasks")
+        self.assertEqual(mocked.call_args_list[1].args[0], "https://mangou-newapi.zeabur.app/v1/agent/tasks/agent-task-1")
+        self.assertEqual(provider.extract_outputs("video", result), ["https://cdn.example.com/out.mp4"])
 
     def test_evolink_video_payload_keeps_media_lists(self) -> None:
         provider = EvolinkProvider()

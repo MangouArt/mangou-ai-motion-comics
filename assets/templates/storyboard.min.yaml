@@ -7,10 +7,22 @@ content:
   story: "这里写原剧情。"
   action: "这里写动作和机位。"
   scene: "这里写场景。"
-  duration: "4s"
+  duration: "5s"
 tasks:
   image:
-    provider: "bltai"
+    provider: "newapi"
     params:
-      model: "nano-banana-2"
-      prompt: "Cinematic frame."
+      provider: "bltai"
+      model: "gpt-image-2"
+      prompt: "Cinematic keyframe, no text."
+      image_size: "1024x1024"
+      response_format: "url"
+  video:
+    provider: "newapi"
+    params:
+      provider: "kie"
+      model: "doubao-seedance-2-0-fast-260128"
+      prompt: "Cinematic camera move, no text."
+      duration: "5"
+      resolution: "720p"
+      quality: "720p"
