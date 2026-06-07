@@ -1,5 +1,19 @@
 {
   "id": "demo-project",
   "name": "Demo Project",
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "generation": {
+    "image": {
+      "provider": "newapi",
+      "upstream_provider": "bltai",
+      "model": "gpt-image-2"
+    },
+    "video": {
+      "provider": "newapi",
+      "upstream_provider": "kie",
+      "model": "doubao-seedance-2-0-fast-260128",
+      "duration": 5,
+      "quality": "720p"
+    }
+  }
 }

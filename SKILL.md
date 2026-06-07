@@ -57,6 +57,7 @@ Mangou checklist
 - [ ] 当用户要求整理 Mangou / AI 漫剧创作“通用优先级”、或指出 agent 只修最近批注、忘记前面教训时，先读 [references/creative-priority-review.md](references/creative-priority-review.md)：完整 review 历史对话、联网验证，再按 P0-P10 分层输出草案；规则类内容先供审阅，确认后再固化。
 - [ ] 先读 `references/workspace-layout.md`，再改 YAML
 - [ ] 生成后只信任 tasks.jsonl 和 YAML latest 回填
+- [ ] 图片与视频生成默认统一走 NewAPI：YAML 顶层 `tasks.image.provider` / `tasks.video.provider` 写 `newapi`；上游模型路由写进 `params.provider`（图片默认 `bltai` + `gpt-image-2`，视频默认 `kie` + `doubao-seedance-2-0-fast-260128` + `quality: 720p`）。除非用户明确指定其它 provider，不要把生成任务直接切到 BLTAI/KIE/Evolink/AnyInt。
 - [ ] 使用 Lark/飞书协作时再读 `references/lark-cli-integration.md`；协作工具只负责收发输入输出，不改写项目真相源
 - [ ] 本 skill 只沉淀 Mangou 通用流程、字段约束、provider 事实与跨项目排障经验；具体镜头偏好、审美判断或单个项目经验不得写入本 skill，应写入项目文件或独立项目 skill。
 - [ ] 线上 Hermes 发现可复用经验时，先读 `references/hermes-evolution.md`；通用 skill 改进通过 evolution PR 固化，运行态记忆和单项目偏好不得写回本仓
@@ -108,4 +109,5 @@ Mangou checklist
 - Hermes 自进化：[references/hermes-evolution.md](references/hermes-evolution.md)
 - 脚本 wrapper 排障：[references/script-wrapper-troubleshooting.md](references/script-wrapper-troubleshooting.md)
 - Provider：`references/provider-*.md`
-  - KIE 默认：[references/provider-kie.md](references/provider-kie.md)
+  - NewAPI 默认：[references/provider-mangou-newapi.md](references/provider-mangou-newapi.md)
+  - KIE 直连：[references/provider-kie.md](references/provider-kie.md)
